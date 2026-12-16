@@ -1,0 +1,65 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Speech to Text</title>
+<style>
+@font-face{font-family:A;src:url(/static/font.woff2);font-weight:200 800}
+:root{--ink:#14213d;--paper:#fff;--soft:#eef1f8;--hot:#c2381f}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;font:17px/1.55 A,sans-serif;color:var(--ink);background:var(--paper)}
+::selection{background:#ffd5cc}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+header{background:var(--ink);color:#fff;padding:40px 20px}header div,main{max-width:760px;margin:auto}
+h1{margin:0;font-size:clamp(2.2rem,7vw,3.6rem);line-height:1.05;letter-spacing:-.03em}header p{margin:8px 0 0;color:#cfd8f0}
+main{padding:28px 20px 60px}
+#drop{border:2px dashed #8d9ac0;border-radius:14px;padding:28px;text-align:center;background:var(--soft)}#drop.over{border-color:var(--hot)}
+button,.pick{display:inline-block;font:inherit;font-weight:700;border:2px solid var(--ink);border-radius:8px;padding:8px 16px;background:#fff;color:var(--ink);cursor:pointer;margin:4px}
+button:hover,.pick:hover{background:var(--soft)}button:disabled{opacity:.5;cursor:wait}#rec{background:var(--hot);border-color:var(--hot);color:#fff}
+input[type=file]{position:absolute;opacity:0;width:1px}input:focus-visible+.pick{outline:3px solid var(--hot)}
+audio{width:100%;margin:20px 0}#status{font-weight:700;min-height:1.5em}#status.bad{color:var(--hot)}
+ol{list-style:none;padding:0;margin:0 0 16px}ol button{display:grid;grid-template-columns:4rem 1fr;gap:12px;width:100%;margin:0;border:0;border-bottom:1px solid var(--soft);border-radius:0;text-align:left;font-weight:400;padding:12px 4px}
+ol time{font-variant-numeric:tabular-nums;color:#5a678c}ol button.on{background:#ffe9e4}
+</style>
+<header><div><h1>Speech to Text</h1><p>Drop in a recording and get a timed transcript. Files are processed by your own server.</p></div></header>
+<main>
+<div id="drop"><p>Drag an audio file here (up to 25 MB, 10 minutes)</p>
+<input type="file" id="file" accept="audio/*,.m4a,.webm"><label class="pick" for="file">Choose file</label>
+<button id="rec">Record with microphone</button></div>
+<audio id="player" controls hidden></audio>
+<p id="status" role="status"></p>
+<section id="result" hidden aria-label="Transcript"><ol id="lines"></ol><button id="copy">Copy text</button><button id="save">Download .txt</button></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let text='',recorder;
+const say=(m,bad)=>{$('status').textContent=m;$('status').className=bad?'bad':''};
+const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+async function send(file){
+ if(!file||$('file').disabled)return;
+ $('result').hidden=true;$('player').src=URL.createObjectURL(file);$('player').hidden=false;
+ say('Transcribing… the first run also downloads the model.');$('file').disabled=$('rec').disabled=true;
+ try{
+  const body=new FormData();body.append('file',file,file.name||'recording.webm');
+  const r=await fetch('/transcribe',{method:'POST',body});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(data.detail||'The server could not transcribe this file');
+  text=data.text;
+  $('lines').replaceChildren(...data.segments.map(s=>{
+   const li=document.createElement('li'),b=document.createElement('button'),t=document.createElement('time'),p=document.createElement('span');
+   t.textContent=clock(s.start);p.textContent=s.text;b.append(t,p);li.append(b);b.dataset.a=s.start;b.dataset.z=s.end;
+   b.onclick=()=>{$('player').currentTime=s.start;$('player').play()};return li}));
+  $('result').hidden=!data.segments.length;
+  say(data.segments.length?`Done. Detected language: ${data.language}. Select a line to play it.`:'No speech was found in this recording.');
+ }catch(e){say(e.message+'. Try another file.',true)}
+ $('file').disabled=$('rec').disabled=false}
+$('file').onchange=e=>{send(e.target.files[0]);e.target.value=''};
+const drop=$('drop');
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');send(e.dataTransfer.files[0])};
+$('rec').onclick=async()=>{
+ if(recorder){recorder.stop();return}
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[];
+  recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>parts.push(e.data);
+  recorder.onstop=()=>{stream.getTracks().forEach(t=>t.stop());recorder=null;$('rec').textContent='Record with microphone';send(new Blob(parts,{type:'audio/webm'}))};
+  recorder.start();$('rec').textContent='Stop and transcribe';$('file').disabled=true;say('Recording…');
+  const stop=recorder.onstop;recorder.onstop=()=>{$('file').disabled=false;stop()};
+ }catch{say('Microphone unavailable. Allow access, or choose a file.',true)}};
+$('player').ontimeupdate=e=>{const now=e.target.currentTime;document.querySelectorAll('ol button').forEach(b=>b.classList.toggle('on',now>=b.dataset.a&&now<b.dataset.z))};
+$('copy').onclick=()=>navigator.clipboard.writeText(text).then(()=>say('Copied.'),()=>say('Copy failed. Select the text instead.',true));
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download='transcript.txt';a.click()};
+</script></html>

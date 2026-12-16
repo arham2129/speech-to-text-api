@@ -1,11 +1,21 @@
 import io
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.transcribe import get_model, load_audio, transcribe
 
 MAX_BYTES = 25 * 1024 * 1024
+STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="Speech-to-Text API")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(STATIC / "index.html")
 
 
 @app.get("/health")

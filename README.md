@@ -9,7 +9,7 @@ python -m venv .venv
 pip install -r requirements.txt
 uvicorn app.main:app
 ```
-Open http://127.0.0.1:8000/docs and try `POST /transcribe`. The first request downloads the model. Set `WHISPER_MODEL` to `tiny`, `base` (default) or `small`.
+Open http://127.0.0.1:8000 to upload or record audio and play back each timed line. API docs are at `/docs`. The first request downloads the model. Set `WHISPER_MODEL` to `tiny`, `base` (default) or `small`.
 
 ## How it works
 1. The upload is size-checked (25 MB).

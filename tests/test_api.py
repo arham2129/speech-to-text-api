@@ -48,3 +48,7 @@ def test_rejects_bad_and_empty_audio():
 
 def test_normalise():
     assert normalise("Hello,  World! It's") == "hello world it's"
+
+
+def test_serves_page():
+    assert "Speech to Text" in client.get("/").text
