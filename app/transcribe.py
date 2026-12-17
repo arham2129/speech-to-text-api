@@ -1,7 +1,10 @@
+import io
 import os
 from functools import lru_cache
 
-from faster_whisper import WhisperModel, decode_audio
+import av
+import numpy as np
+from faster_whisper import WhisperModel
 
 SAMPLE_RATE = 16_000
 MAX_SECONDS = 600
@@ -15,11 +18,36 @@ def get_model():
 
 def load_audio(source):
     """Decode any common audio file to 16 kHz mono samples."""
-    audio = decode_audio(source, sampling_rate=SAMPLE_RATE)
-    seconds = len(audio) / SAMPLE_RATE
-    if not 0 < seconds <= MAX_SECONDS:
-        raise ValueError(f"audio must be between 0 and {MAX_SECONDS} seconds")
-    return audio
+    limit = MAX_SECONDS * SAMPLE_RATE
+    samples = io.BytesIO()
+    sample_bytes = np.dtype(np.float32).itemsize
+    resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
+
+    def append(frame):
+        for output in resampler.resample(frame):
+            if samples.tell() // sample_bytes + output.samples > limit:
+                raise ValueError(f"audio exceeds {MAX_SECONDS} seconds")
+            samples.write(output.to_ndarray().tobytes())
+
+    source_rate = None
+    source_samples = 0
+    with av.open(source, mode="r", metadata_errors="ignore") as container:
+        for frame in container.decode(audio=0):
+            # Downsampling can round an overlong clip back to the exact limit.
+            if source_rate is None:
+                source_rate = frame.sample_rate
+            if not source_rate or frame.sample_rate != source_rate:
+                raise ValueError("invalid or changing audio sample rate")
+            source_samples += frame.samples
+            if source_samples > MAX_SECONDS * source_rate:
+                raise ValueError(f"audio exceeds {MAX_SECONDS} seconds")
+            frame.pts = None
+            append(frame)
+        append(None)  # Flush delayed samples before accepting a boundary-length clip.
+
+    if not samples.tell():
+        raise ValueError("empty audio")
+    return np.frombuffer(samples.getbuffer(), dtype=np.float32)
 
 
 def transcribe(audio, model):
