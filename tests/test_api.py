@@ -2,6 +2,7 @@ import io
 import wave
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -54,15 +55,15 @@ def test_serves_page():
     assert "Speech to Text" in client.get("/").text
 
 
-def test_resampled_duration_boundary(monkeypatch):
+@pytest.mark.parametrize("rate", [8000, 16000, 44100, 48000, 96000])
+def test_resampled_duration_boundary(monkeypatch, rate):
     monkeypatch.setattr("app.transcribe.MAX_SECONDS", 1)
-    assert post(wav(1)).json()["duration"] == 1
-    assert post(wav(1 + 1 / 8000)).status_code == 400
+    assert post(wav(1, rate)).json()["duration"] == 1
+    assert post(wav(1 + 1 / rate, rate)).status_code == 400
 
 
 def test_stops_reading_overlong_audio(monkeypatch):
     from app.transcribe import load_audio
-    import pytest
 
     monkeypatch.setattr("app.transcribe.MAX_SECONDS", 1)
     source = io.BytesIO(wav(120))

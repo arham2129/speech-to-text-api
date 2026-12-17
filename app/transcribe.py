@@ -29,8 +29,18 @@ def load_audio(source):
                 raise ValueError(f"audio exceeds {MAX_SECONDS} seconds")
             samples.write(output.to_ndarray().tobytes())
 
+    source_rate = None
+    source_samples = 0
     with av.open(source, mode="r", metadata_errors="ignore") as container:
         for frame in container.decode(audio=0):
+            # Downsampling can round an overlong clip back to the exact limit.
+            if source_rate is None:
+                source_rate = frame.sample_rate
+            if not source_rate or frame.sample_rate != source_rate:
+                raise ValueError("invalid or changing audio sample rate")
+            source_samples += frame.samples
+            if source_samples > MAX_SECONDS * source_rate:
+                raise ValueError(f"audio exceeds {MAX_SECONDS} seconds")
             frame.pts = None
             append(frame)
         append(None)  # Flush delayed samples before accepting a boundary-length clip.
