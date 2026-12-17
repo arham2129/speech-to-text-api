@@ -27,7 +27,7 @@ def wav(seconds, rate=8000):
         out.setnchannels(2)
         out.setsampwidth(2)
         out.setframerate(rate)
-        out.writeframes(b"\0\0\0\0" * int(rate * seconds))
+        out.writeframes(b"\0\0\0\0" * round(rate * seconds))
     return buffer.getvalue()
 
 
@@ -52,3 +52,20 @@ def test_normalise():
 
 def test_serves_page():
     assert "Speech to Text" in client.get("/").text
+
+
+def test_resampled_duration_boundary(monkeypatch):
+    monkeypatch.setattr("app.transcribe.MAX_SECONDS", 1)
+    assert post(wav(1)).json()["duration"] == 1
+    assert post(wav(1 + 1 / 8000)).status_code == 400
+
+
+def test_stops_reading_overlong_audio(monkeypatch):
+    from app.transcribe import load_audio
+    import pytest
+
+    monkeypatch.setattr("app.transcribe.MAX_SECONDS", 1)
+    source = io.BytesIO(wav(120))
+    with pytest.raises(ValueError, match="exceeds"):
+        load_audio(source)
+    assert source.tell() < len(source.getbuffer())
